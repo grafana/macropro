@@ -95,12 +95,7 @@ func StripComments(query string, style CommentStyle) string {
 		case c == '\'' || c == '"':
 			// Single- or double-quoted literal (handles '' and "" escapes,
 			// plus backslash escapes when selected for this literal).
-			var j int
-			if style&BackslashEscape != 0 || (style&EscapeString != 0 && isEscapeString(query, i)) {
-				j = scanStringLiteralBackslash(query, i)
-			} else {
-				j = scanStringLiteral(query, i)
-			}
+			j := scanQuotedLiteral(query, i, style)
 			b.WriteString(query[i:j])
 			i = j
 
