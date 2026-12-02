@@ -124,7 +124,7 @@ func TestStripComments_recommendedStylesAreAllocationFree(t *testing.T) {
 	}{
 		{"generic", LineComment | BlockComment},
 		{"generic nested", LineComment | NestedBlockComment},
-		{"postgresql", LineComment | NestedBlockComment | DollarQuote},
+		{"postgresql", LineComment | NestedBlockComment | DollarQuote | EscapeString},
 		{"flux", SlashComment | BlockComment},
 	}
 	for _, s := range styles {

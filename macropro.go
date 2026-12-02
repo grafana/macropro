@@ -235,16 +235,13 @@ func scanBlockComment(s string, pos int, nested bool) int {
 	return len(s)
 }
 
-// foldNestedBlockComment rewrites [NestedBlockComment] to [BlockComment].
-// Nesting changes where a block comment ends, not which bytes can start one,
-// so the needle sets are identical and the two flags can share the constants
-// below. Without this the recommended T-SQL and PostgreSQL styles would miss
-// every fast-path case and allocate a builder on each call.
-func foldNestedBlockComment(style CommentStyle) CommentStyle {
+// needleStyle drops the flags that do not change which bytes start a comment or
+// quote, so the recommended PostgreSQL style matches the constants below.
+func needleStyle(style CommentStyle) CommentStyle {
 	if style&NestedBlockComment != 0 {
 		style = style&^NestedBlockComment | BlockComment
 	}
-	return style
+	return style &^ EscapeString
 }
 
 // stripNeedles returns the set of bytes that could start a comment under the
@@ -259,7 +256,7 @@ func foldNestedBlockComment(style CommentStyle) CommentStyle {
 // Common style values return a constant so the hot path is allocation-free;
 // unusual combinations fall through to a small builder.
 func stripNeedles(style CommentStyle) string {
-	style = foldNestedBlockComment(style)
+	style = needleStyle(style)
 	switch style {
 	case LineComment | BlockComment:
 		return stripNeedlesLineBlock
@@ -307,7 +304,7 @@ const (
 // Common style values return a constant so the hot path is allocation-free;
 // unusual combinations fall through to a small builder.
 func scanNeedles(style CommentStyle) string {
-	style = foldNestedBlockComment(style)
+	style = needleStyle(style)
 	switch style {
 	case LineComment | BlockComment:
 		return scanNeedlesLineBlock
