@@ -85,6 +85,11 @@ const (
 	//
 	// Implies [BlockComment], so it can be set on its own.
 	NestedBlockComment
+	// EscapeString preserves PostgreSQL E'…' and e'…' escape strings,
+	// recognising backslash escapes only in these prefixed strings. Regular
+	// strings and quoted identifiers retain SQL-standard quote handling, as
+	// PostgreSQL does with standard_conforming_strings=on (the default since 9.1).
+	EscapeString
 )
 
 // blockCommentStyles is the set of flags that enable /* … */ stripping.
@@ -118,7 +123,11 @@ func WithPrefix(prefix string) Option {
 // Flux) to customise it.
 //
 // Dialects that nest block comments, notably T-SQL and PostgreSQL, should
-// swap [BlockComment] for [NestedBlockComment].
+// swap [BlockComment] for [NestedBlockComment]. For PostgreSQL, also set
+// [EscapeString].
+//
+// The quote flags in style, such as [BackslashEscape] and [EscapeString], also
+// set where string literals end inside macro arguments.
 func WithComments(style CommentStyle) Option {
 	return func(o *options) { o.comments = style }
 }

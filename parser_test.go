@@ -353,7 +353,7 @@ func TestMergeMacros_doesNotMutateBase(t *testing.T) {
 }
 
 func TestParseArgs_empty(t *testing.T) {
-	args, err := parseArgs("")
+	args, err := parseArgs("", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestParseArgs_empty(t *testing.T) {
 }
 
 func TestParseArgs_single(t *testing.T) {
-	args, err := parseArgs(" time ")
+	args, err := parseArgs(" time ", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestParseArgs_single(t *testing.T) {
 }
 
 func TestParseArgs_multiple(t *testing.T) {
-	args, err := parseArgs("a, b, c")
+	args, err := parseArgs("a, b, c", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -383,7 +383,7 @@ func TestParseArgs_multiple(t *testing.T) {
 }
 
 func TestParseArgs_nestedParens(t *testing.T) {
-	args, err := parseArgs("COALESCE(a, b), c")
+	args, err := parseArgs("COALESCE(a, b), c", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestParseArgs_nestedParens(t *testing.T) {
 }
 
 func TestParseArgs_quotedComma(t *testing.T) {
-	args, err := parseArgs(`'a,b', c`)
+	args, err := parseArgs(`'a,b', c`, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -405,7 +405,7 @@ func TestParseArgs_quotedComma(t *testing.T) {
 func TestParseArgs_doubledSingleQuote(t *testing.T) {
 	// SQL-style doubled-quote escape: 'it''s' is one string literal
 	// containing "it's" and a comma inside it must NOT split the args.
-	args, err := parseArgs(`'it''s, fine', x`)
+	args, err := parseArgs(`'it''s, fine', x`, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestParseArgs_doubledSingleQuote(t *testing.T) {
 func TestParseArgs_doubledDoubleQuote(t *testing.T) {
 	// Same idea for double-quoted identifiers: "he said ""hi"", then left"
 	// is one identifier and commas inside do not split.
-	args, err := parseArgs(`"he said ""hi"", then left", y`)
+	args, err := parseArgs(`"he said ""hi"", then left", y`, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,7 +430,7 @@ func TestFindClosingParen_doubledQuote(t *testing.T) {
 	// A doubled-quote inside a string should not prematurely end the literal,
 	// so the outer ')' is correctly located.
 	s := `('it''s') rest`
-	end, err := findClosingParen(s, 0)
+	end, err := findClosingParen(s, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1598,5 +1598,38 @@ func TestInterpolate_nestedMacrosWithTrailingSQLCommenterTag(t *testing.T) {
 	}
 	if n := strings.Count(got, "/*application='grafana'*/"); n != 1 {
 		t.Errorf("tag appended %d times, want exactly 1", n)
+	}
+}
+
+func TestInterpolate_argsFollowStringEscapes(t *testing.T) {
+	macros := MacroMap[struct{}]{
+		"args": func(_ QueryContext[struct{}], args []string) (string, error) {
+			return strings.Join(args, "|"), nil
+		},
+	}
+	postgres := LineComment | NestedBlockComment | DollarQuote | EscapeString
+	backslash := LineComment | BlockComment | BackslashEscape
+	cases := []struct {
+		name  string
+		style CommentStyle
+		input string
+		want  string
+	}{
+		{"escape string comma", postgres, `$__args(E'a\', b', c)`, `E'a\', b'|c`},
+		{"escape string paren", postgres, `$__args(E'\')', c)`, `E'\')'|c`},
+		{"standard string backslash", postgres, `$__args('C:\', c)`, `'C:\'|c`},
+		{"backslash escape comma", backslash, `$__args('a\', b', c)`, `'a\', b'|c`},
+		{"backslash escape paren", backslash, `$__args('\')', c)`, `'\')'|c`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Interpolate(tc.input, macros, QueryContext[struct{}]{}, WithComments(tc.style))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

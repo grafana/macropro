@@ -342,6 +342,7 @@ Available `CommentStyle` flags:
 | `DollarQuote` | Preserves PostgreSQL `$tag$…$tag$` dollar-quoted strings |
 | `BacktickQuote` | Preserves MySQL `` `col name` `` backtick identifiers (with `` `` `` escape) |
 | `BracketQuote` | Preserves T-SQL `[col name]` bracket identifiers (with `]]` escape) |
+| `EscapeString` | Preserves PostgreSQL `E'…'` / `e'…'` strings with backslash escapes, while regular strings keep standard quoting |
 | `BackslashEscape` | Treats `\x` as a two-byte escape inside `'…'` and `"…"` — required for MySQL with `NO_BACKSLASH_ESCAPES=OFF` (the default) |
 
 Flags can be combined with `\|`. Pass `0` to strip nothing.
@@ -353,7 +354,7 @@ Dialect recipes:
 | Dialect | Style |
 |---|---|
 | Generic SQL (default) | `LineComment \| BlockComment` |
-| PostgreSQL | `LineComment \| NestedBlockComment \| DollarQuote` |
+| PostgreSQL | `LineComment \| NestedBlockComment \| DollarQuote \| EscapeString` |
 | MySQL | `LineComment \| BlockComment \| HashComment \| BacktickQuote \| BackslashEscape` |
 | MSSQL / T-SQL | `LineComment \| NestedBlockComment \| BracketQuote` |
 | InfluxDB Flux | `SlashComment \| BlockComment` |
@@ -458,7 +459,7 @@ type MacroMap[T any] map[string]MacroFunc[T]
 
 - **Single-pass greedy name reading**: the parser makes one forward pass over the input. At each prefix occurrence it consumes the longest run of identifier characters and then consults the `MacroMap`, so `$__interval_ms` is always matched in full before `$__interval` is ever considered — no longest-first sort required.
 - **No-prefix fast paths**: if the prefix does not occur in the input, `Interpolate` returns the original string without allocating or stripping comments. If the prefix only occurs inside a comment, the post-strip check short-circuits before allocating a `strings.Builder`.
-- **Bracket-depth argument parsing**: arguments are split by `,` while tracking bracket depth and respecting single- and double-quoted strings, so `$__wrap(COALESCE(a, b), c)` correctly yields two arguments.
+- **Bracket-depth argument parsing**: arguments are split by `,` while tracking bracket depth and respecting single- and double-quoted strings with the escapes that `WithComments` selects, so `$__wrap(COALESCE(a, b), c)` correctly yields two arguments.
 - **Panic isolation**: a panic inside a `MacroFunc` is caught and returned as an error. Handlers are a trust boundary; one buggy handler will not crash the caller.
 - **Error safety**: if a handler returns an error, `Interpolate` returns the original unmodified query alongside the error.
 - **No SQL assumptions**: the parser works on any string; only the default macro implementations produce SQL.
@@ -501,7 +502,7 @@ The library is **not** safe if you:
 
 These are **not** security boundaries, but are worth understanding when reasoning about what the parser treats as a macro vs. what it leaves alone:
 
-- Quote tracking in `StripComments` recognises SQL-standard doubled-quote escapes (`''`, `""`) by default. Backslash escapes (`\'`, `\"`) are only honoured when `BackslashEscape` is set — callers targeting MySQL's default `NO_BACKSLASH_ESCAPES=OFF` mode must include the flag, or a macro token appearing after a backslash-escaped quote can be misparsed.
+- Quote tracking in `StripComments` and in macro argument parsing recognises SQL-standard doubled-quote escapes (`''`, `""`) by default. Backslash escapes (`\'`, `\"`) are only honoured when `BackslashEscape` is set, or inside an `E'…'` string when `EscapeString` is set. Callers targeting MySQL's default `NO_BACKSLASH_ESCAPES=OFF` mode must include `BackslashEscape`, or a macro token appearing after a backslash-escaped quote can be misparsed.
 - Error messages returned by `Interpolate` may include raw argument text from the query. If those errors are logged, treat them as query fragments (potentially sensitive) and scrub accordingly.
 
 ## License

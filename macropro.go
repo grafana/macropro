@@ -31,7 +31,8 @@
 //
 // The default treats the first */ as closing a block comment. Callers
 // targeting T-SQL or PostgreSQL, which nest block comments, should select
-// [NestedBlockComment] via [WithComments] instead.
+// [NestedBlockComment] via [WithComments] instead. PostgreSQL callers also
+// select [EscapeString] for E'…' strings.
 //
 // A trailing SQLCommenter (https://google.github.io/sqlcommenter/) attribution
 // tag such as /*application='grafana',source='bi'*/ is preserved rather than
@@ -94,13 +95,8 @@ func StripComments(query string, style CommentStyle) string {
 		switch {
 		case c == '\'' || c == '"':
 			// Single- or double-quoted literal (handles '' and "" escapes,
-			// plus backslash escapes when BackslashEscape is set).
-			var j int
-			if style&BackslashEscape != 0 {
-				j = scanStringLiteralBackslash(query, i)
-			} else {
-				j = scanStringLiteral(query, i)
-			}
+			// plus backslash escapes when selected for this literal).
+			j := scanQuotedLiteral(query, i, style)
 			b.WriteString(query[i:j])
 			i = j
 
@@ -157,6 +153,20 @@ func StripComments(query string, style CommentStyle) string {
 		}
 	}
 	return b.String()
+}
+
+// isEscapeString reports whether the quote at pos opens a PostgreSQL escape
+// string. The E prefix must be a separate token, not the end of an identifier.
+func isEscapeString(s string, pos int) bool {
+	if s[pos] != '\'' || pos == 0 || (s[pos-1] != 'E' && s[pos-1] != 'e') {
+		return false
+	}
+	if pos == 1 {
+		return true
+	}
+	previous := s[pos-2]
+	// PostgreSQL identifiers also allow dollar signs and non-ASCII bytes.
+	return !isNameChar(previous) && previous != '$' && previous < 0x80
 }
 
 // parseDollarQuote detects a PostgreSQL dollar-quoted string starting at pos
@@ -221,16 +231,13 @@ func scanBlockComment(s string, pos int, nested bool) int {
 	return len(s)
 }
 
-// foldNestedBlockComment rewrites [NestedBlockComment] to [BlockComment].
-// Nesting changes where a block comment ends, not which bytes can start one,
-// so the needle sets are identical and the two flags can share the constants
-// below. Without this the recommended T-SQL and PostgreSQL styles would miss
-// every fast-path case and allocate a builder on each call.
-func foldNestedBlockComment(style CommentStyle) CommentStyle {
+// needleStyle folds [NestedBlockComment] into [BlockComment] and clears
+// [EscapeString]. Neither flag changes which bytes start a comment or quote.
+func needleStyle(style CommentStyle) CommentStyle {
 	if style&NestedBlockComment != 0 {
 		style = style&^NestedBlockComment | BlockComment
 	}
-	return style
+	return style &^ EscapeString
 }
 
 // stripNeedles returns the set of bytes that could start a comment under the
@@ -245,7 +252,7 @@ func foldNestedBlockComment(style CommentStyle) CommentStyle {
 // Common style values return a constant so the hot path is allocation-free;
 // unusual combinations fall through to a small builder.
 func stripNeedles(style CommentStyle) string {
-	style = foldNestedBlockComment(style)
+	style = needleStyle(style)
 	switch style {
 	case LineComment | BlockComment:
 		return stripNeedlesLineBlock
@@ -293,7 +300,7 @@ const (
 // Common style values return a constant so the hot path is allocation-free;
 // unusual combinations fall through to a small builder.
 func scanNeedles(style CommentStyle) string {
-	style = foldNestedBlockComment(style)
+	style = needleStyle(style)
 	switch style {
 	case LineComment | BlockComment:
 		return scanNeedlesLineBlock
