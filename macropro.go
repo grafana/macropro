@@ -31,7 +31,8 @@
 //
 // The default treats the first */ as closing a block comment. Callers
 // targeting T-SQL or PostgreSQL, which nest block comments, should select
-// [NestedBlockComment] via [WithComments] instead.
+// [NestedBlockComment] via [WithComments] instead. PostgreSQL callers also
+// select [EscapeString] for E'…' strings.
 //
 // A trailing SQLCommenter (https://google.github.io/sqlcommenter/) attribution
 // tag such as /*application='grafana',source='bi'*/ is preserved rather than
@@ -230,8 +231,8 @@ func scanBlockComment(s string, pos int, nested bool) int {
 	return len(s)
 }
 
-// needleStyle drops the flags that do not change which bytes start a comment or
-// quote, so the recommended PostgreSQL style matches the constants below.
+// needleStyle folds [NestedBlockComment] into [BlockComment] and clears
+// [EscapeString]. Neither flag changes which bytes start a comment or quote.
 func needleStyle(style CommentStyle) CommentStyle {
 	if style&NestedBlockComment != 0 {
 		style = style&^NestedBlockComment | BlockComment
