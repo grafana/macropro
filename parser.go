@@ -168,7 +168,7 @@ func expand[T any](work string, macros MacroMap[T], ctx QueryContext[T], o optio
 		after := nameEnd
 		_, zeroArg := o.zeroArg[name]
 		if !zeroArg && after < len(work) && work[after] == '(' {
-			end, err := findClosingParen(work, after)
+			end, err := findClosingParen(work, after, o.comments)
 			if err == nil {
 				raw = work[after+1 : end]
 				after = end + 1
@@ -176,7 +176,7 @@ func expand[T any](work string, macros MacroMap[T], ctx QueryContext[T], o optio
 			// If parens are unbalanced, fall through as a zero-arg call.
 		}
 
-		args, err := parseArgs(raw)
+		args, err := parseArgs(raw, o.comments)
 		if err != nil {
 			return "", fmt.Errorf("macro %s%s: %w", prefix, name, err)
 		}
@@ -290,14 +290,14 @@ func isNameChar(b byte) bool {
 
 // findClosingParen returns the index of the ')' that closes the '(' at
 // position open in s, tracking bracket depth and respecting single- and
-// double-quoted strings.
-func findClosingParen(s string, open int) (int, error) {
+// double-quoted strings with the escapes that style selects.
+func findClosingParen(s string, open int, style CommentStyle) (int, error) {
 	depth := 0
 	for i := open; i < len(s); {
 		c := s[i]
 		switch c {
 		case '\'', '"':
-			i = scanStringLiteral(s, i)
+			i = scanQuotedLiteral(s, i, style)
 			continue
 		case '(':
 			depth++
@@ -314,9 +314,10 @@ func findClosingParen(s string, open int) (int, error) {
 
 // parseArgs splits the raw argument string (the content between the outer
 // parentheses) by comma, trimming whitespace from each argument. Commas
-// inside nested parentheses or string literals are not treated as separators.
+// inside nested parentheses or string literals are not treated as separators,
+// and string literals follow the escapes that style selects.
 // Returns an empty slice for a blank raw string (zero-arg macro call).
-func parseArgs(raw string) ([]string, error) {
+func parseArgs(raw string, style CommentStyle) ([]string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return []string{}, nil
@@ -330,7 +331,7 @@ func parseArgs(raw string) ([]string, error) {
 		c := raw[i]
 		switch c {
 		case '\'', '"':
-			i = scanStringLiteral(raw, i)
+			i = scanQuotedLiteral(raw, i, style)
 			continue
 		case '(':
 			depth++
@@ -388,11 +389,8 @@ func scanToLineEnd(s string, start int) int {
 // (single or double) inside the literal — so the scanner does not mistake
 // them for a premature close. If the literal is unterminated, returns len(s).
 //
-// This helper is the single source of truth for string-literal boundaries
-// across the parser and [StripComments]. It does NOT recognise backslash
-// escapes — MySQL and a handful of other dialects accept \' and \", but the
-// SQL standard does not. Callers relying on backslash escapes should
-// pre-sanitise or disable comment stripping via [WithComments](0).
+// It does NOT recognise backslash escapes, because the SQL standard does not.
+// [scanQuotedLiteral] selects [scanStringLiteralBackslash] when the style asks.
 func scanStringLiteral(s string, pos int) int {
 	quote := s[pos]
 	j := pos + 1
@@ -411,10 +409,9 @@ func scanStringLiteral(s string, pos int) int {
 }
 
 // scanStringLiteralBackslash is a variant of scanStringLiteral that also
-// recognises backslash escapes (\', \", \\, etc.). It is used by [StripComments]
-// when [BackslashEscape] is set — primarily MySQL, whose default
-// NO_BACKSLASH_ESCAPES=OFF mode treats \' inside a string literal as an
-// embedded quote rather than the string's terminator. The standard
+// recognises backslash escapes (\', \", \\, etc.). It is used when
+// [BackslashEscape] is set, for MySQL's default NO_BACKSLASH_ESCAPES=OFF mode,
+// and for a PostgreSQL E'…' literal when [EscapeString] is set. The standard
 // doubled-quote escape (two consecutive quote chars) is still recognised.
 func scanStringLiteralBackslash(s string, pos int) int {
 	quote := s[pos]
@@ -434,6 +431,15 @@ func scanStringLiteralBackslash(s string, pos int) int {
 		j++
 	}
 	return j
+}
+
+// scanQuotedLiteral advances past the string literal at s[pos], so that
+// [StripComments] and macro argument parsing agree on where it ends.
+func scanQuotedLiteral(s string, pos int, style CommentStyle) int {
+	if style&BackslashEscape != 0 || (style&EscapeString != 0 && isEscapeString(s, pos)) {
+		return scanStringLiteralBackslash(s, pos)
+	}
+	return scanStringLiteral(s, pos)
 }
 
 // scanBracketIdentifier advances past a T-SQL bracket-quoted identifier
