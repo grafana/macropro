@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.0](https://github.com/grafana/macropro/compare/v1.2.0...v1.3.0) (2026-12-14)
+
+
+### 🎉 Features
+
+* **comments:** preserve PostgreSQL escape strings when stripping comments ([#50](https://github.com/grafana/macropro/issues/50)) ([5d5b2a8](https://github.com/grafana/macropro/commit/5d5b2a8483d69cd9a1c3d7b61e0f8a94ac8222b8))
+
+
+### 🐛 Bug Fixes
+
+* **parser:** parse macro arguments with the selected string escapes ([5d5b2a8](https://github.com/grafana/macropro/commit/5d5b2a8483d69cd9a1c3d7b61e0f8a94ac8222b8))
+
 ## [1.2.0](https://github.com/grafana/macropro/compare/v1.1.0...v1.2.0) (2026-12-14)
 
 
