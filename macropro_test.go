@@ -486,6 +486,12 @@ func TestStripComments_escapeString(t *testing.T) {
 		input string
 		want  string
 	}{
+		{"continued line marker", "SELECT E'a'\n'it\\'s -- x' AS a", "SELECT E'a'\n'it\\'s -- x' AS a"},
+		{"multiple continuations", "SELECT e'a'\r\n \t'b'\n 'it\\'s /* x */'", "SELECT e'a'\r\n \t'b'\n 'it\\'s /* x */'"},
+		{"line comment between segments", "E'a' -- middle\n'it\\'s -- x' -- tail", "E'a'          \n'it\\'s -- x'        "},
+		{"same line", "E'a' 'C:\\' -- x", "E'a' 'C:\\'     "},
+		{"intervening operator", "E'a'\n|| 'C:\\' -- x", "E'a'\n|| 'C:\\'     "},
+		{"ordinary continuation", "'a'\n'C:\\' -- x", "'a'\n'C:\\'     "},
 		{"line marker", `SELECT E'it\'s -- x' AS a`, `SELECT E'it\'s -- x' AS a`},
 		{"block marker", `SELECT e'it\'s /* x */' AS a`, `SELECT e'it\'s /* x */' AS a`},
 		{"start of input", `E'it\'s -- x'`, `E'it\'s -- x'`},

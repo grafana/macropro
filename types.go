@@ -86,8 +86,8 @@ const (
 	// Implies [BlockComment], so it can be set on its own.
 	NestedBlockComment
 	// EscapeString preserves PostgreSQL E'…' and e'…' escape strings,
-	// recognising backslash escapes only in these prefixed strings. Regular
-	// strings and quoted identifiers retain SQL-standard quote handling, as
+	// including segments continued across a newline without another prefix.
+	// Regular strings and quoted identifiers retain SQL-standard quote handling, as
 	// PostgreSQL does with standard_conforming_strings=on (the default since 9.1).
 	EscapeString
 )

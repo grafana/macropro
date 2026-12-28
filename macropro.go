@@ -71,6 +71,7 @@ func StripComments(query string, style CommentStyle) string {
 		return query
 	}
 
+	quotes := literalScanner{style: style}
 	needles := scanNeedles(style)
 	var b strings.Builder
 	b.Grow(len(query))
@@ -96,7 +97,7 @@ func StripComments(query string, style CommentStyle) string {
 		case c == '\'' || c == '"':
 			// Single- or double-quoted literal (handles '' and "" escapes,
 			// plus backslash escapes when selected for this literal).
-			j := scanQuotedLiteral(query, i, style)
+			j := quotes.scan(query, i)
 			b.WriteString(query[i:j])
 			i = j
 
