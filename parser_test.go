@@ -1615,6 +1615,8 @@ func TestInterpolate_argsFollowStringEscapes(t *testing.T) {
 		input string
 		want  string
 	}{
+		{"continued escape string comma", postgres, "$__args(E'a'\n'b\\', c', d)", "E'a'\n'b\\', c'|d"},
+		{"continued escape string paren", postgres, "$__args(e'a' -- x\n'b\\')', c)", "e'a'     \n'b\\')'|c"},
 		{"escape string comma", postgres, `$__args(E'a\', b', c)`, `E'a\', b'|c`},
 		{"escape string paren", postgres, `$__args(E'\')', c)`, `E'\')'|c`},
 		{"standard string backslash", postgres, `$__args('C:\', c)`, `'C:\'|c`},

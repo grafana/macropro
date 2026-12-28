@@ -292,12 +292,13 @@ func isNameChar(b byte) bool {
 // position open in s, tracking bracket depth and respecting single- and
 // double-quoted strings with the escapes that style selects.
 func findClosingParen(s string, open int, style CommentStyle) (int, error) {
+	quotes := literalScanner{style: style}
 	depth := 0
 	for i := open; i < len(s); {
 		c := s[i]
 		switch c {
 		case '\'', '"':
-			i = scanQuotedLiteral(s, i, style)
+			i = quotes.scan(s, i)
 			continue
 		case '(':
 			depth++
@@ -324,6 +325,7 @@ func parseArgs(raw string, style CommentStyle) ([]string, error) {
 	}
 
 	var args []string
+	quotes := literalScanner{style: style}
 	depth := 0
 	start := 0
 
@@ -331,7 +333,7 @@ func parseArgs(raw string, style CommentStyle) ([]string, error) {
 		c := raw[i]
 		switch c {
 		case '\'', '"':
-			i = scanQuotedLiteral(raw, i, style)
+			i = quotes.scan(raw, i)
 			continue
 		case '(':
 			depth++
@@ -390,7 +392,7 @@ func scanToLineEnd(s string, start int) int {
 // them for a premature close. If the literal is unterminated, returns len(s).
 //
 // It does NOT recognise backslash escapes, because the SQL standard does not.
-// [scanQuotedLiteral] selects [scanStringLiteralBackslash] when the style asks.
+// [literalScanner.scan] selects [scanStringLiteralBackslash] when the style asks.
 func scanStringLiteral(s string, pos int) int {
 	quote := s[pos]
 	j := pos + 1
@@ -433,13 +435,46 @@ func scanStringLiteralBackslash(s string, pos int) int {
 	return j
 }
 
-// scanQuotedLiteral advances past the string literal at s[pos], so that
-// [StripComments] and macro argument parsing agree on where it ends.
-func scanQuotedLiteral(s string, pos int, style CommentStyle) int {
-	if style&BackslashEscape != 0 || (style&EscapeString != 0 && isEscapeString(s, pos)) {
+// A PostgreSQL escape string can continue across a newline without another
+// E prefix. Scan one segment at a time so StripComments can still blank a
+// line comment between the two quotes.
+type literalScanner struct {
+	style     CommentStyle
+	escapeEnd int
+}
+
+func (q *literalScanner) scan(s string, pos int) int {
+	if q.style&BackslashEscape != 0 {
 		return scanStringLiteralBackslash(s, pos)
 	}
+	if q.style&EscapeString != 0 && s[pos] == '\'' &&
+		(isEscapeString(s, pos) || q.escapeEnd > 0 && q.continues(s[q.escapeEnd:pos])) {
+		q.escapeEnd = scanStringLiteralBackslash(s, pos)
+		return q.escapeEnd
+	}
+	q.escapeEnd = 0
 	return scanStringLiteral(s, pos)
+}
+
+// PostgreSQL requires a newline in the whitespace separating the segments.
+// A -- comment can appear in that whitespace, but a block comment cannot.
+func (q *literalScanner) continues(gap string) bool {
+	newline := false
+	for i := 0; i < len(gap); i++ {
+		switch gap[i] {
+		case ' ', '\t', '\v', '\f':
+		case '\n', '\r':
+			newline = true
+		case '-':
+			if q.style&LineComment == 0 || !strings.HasPrefix(gap[i:], "--") {
+				return false
+			}
+			i = scanToLineEnd(gap, i) - 1
+		default:
+			return false
+		}
+	}
+	return newline
 }
 
 // scanBracketIdentifier advances past a T-SQL bracket-quoted identifier
